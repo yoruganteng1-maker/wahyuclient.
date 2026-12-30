@@ -9,8 +9,8 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.inventory.ClickType;
-import net.minecraft.world.inventory.Slot;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.api.distmarker.Dist;
@@ -29,9 +29,9 @@ import java.nio.file.Path;
 @Mod("wahyuclient")
 public class WahyuClient {
     private final Path file = FMLPaths.CONFIGDIR.get().resolve("wahyu-flumi.txt");
-    private boolean totemOn = true, flumiOn = true, boostOn = false, hudOn = true;
+    private boolean flumiOn = true, boostOn = false, hudOn = true;
     private String flumiId = "", lastId = "";
-    private KeyMapping totemKey, flumiKey, markKey, boostKey, menuKey;
+    private KeyMapping flumiKey, markKey, boostKey, menuKey;
 
     public WahyuClient() {
         if (FMLEnvironment.dist != Dist.CLIENT) return;
@@ -50,7 +50,6 @@ public class WahyuClient {
     }
 
     private void registerKeys(RegisterKeyMappingsEvent e) {
-        e.register(totemKey = key("Auto Totem on/off", GLFW.GLFW_KEY_H));
         e.register(flumiKey = key("Anti Flumi on/off", GLFW.GLFW_KEY_J));
         e.register(markKey = key("Tandai layar Flumi", GLFW.GLFW_KEY_K));
         e.register(boostKey = key("FPS Boost on/off", GLFW.GLFW_KEY_B));
@@ -64,16 +63,15 @@ public class WahyuClient {
     private void onTick(TickEvent.ClientTickEvent e) {
         Minecraft mc = Minecraft.getInstance();
         if (e.phase != TickEvent.Phase.END || mc.player == null) return;
-        while (totemKey.consumeClick()) toggle(0);
-        while (flumiKey.consumeClick()) toggle(1);
-        while (boostKey.consumeClick()) toggle(2);
+        while (flumiKey.consumeClick()) toggle(0);
+        while (boostKey.consumeClick()) toggle(1);
         while (markKey.consumeClick()) mark();
         while (menuKey.consumeClick()) mc.setScreen(new WahyuMenu(this));
-        autoTotem(mc);
+        clearDarkness(mc);
     }
 
     boolean enabled(int i) {
-        return new boolean[]{totemOn, flumiOn, boostOn, hudOn}[i];
+        return new boolean[]{flumiOn, boostOn, hudOn}[i];
     }
 
     boolean isMenuKey(int key, int scan) {
@@ -82,15 +80,14 @@ public class WahyuClient {
 
     void toggle(int i) {
         Minecraft mc = Minecraft.getInstance();
-        if (i == 0) totemOn = !totemOn;
-        if (i == 1) flumiOn = !flumiOn;
-        if (i == 3) hudOn = !hudOn;
-        if (i == 2) {
+        if (i == 0) flumiOn = !flumiOn;
+        if (i == 2) hudOn = !hudOn;
+        if (i == 1) {
             boostOn = !boostOn;
             mc.options.particles().set(boostOn ? ParticleStatus.MINIMAL : ParticleStatus.ALL);
             mc.options.entityShadows().set(!boostOn);
         }
-        say(mc, new String[]{"Auto Totem", "Anti Flumi", "FPS Boost", "HUD"}[i] + ": " + (enabled(i) ? "ON" : "OFF"));
+        say(mc, new String[]{"Anti Flumi", "FPS Boost", "HUD"}[i] + ": " + (enabled(i) ? "ON" : "OFF"));
     }
 
     void mark() {
@@ -102,25 +99,14 @@ public class WahyuClient {
     }
 
     private void onFrame(TickEvent.RenderTickEvent e) {
-        if (e.phase == TickEvent.Phase.START) autoTotem(Minecraft.getInstance());
+        if (e.phase == TickEvent.Phase.START) clearDarkness(Minecraft.getInstance());
     }
 
-    private void autoTotem(Minecraft mc) {
-        if (!totemOn || mc.player == null || mc.gameMode == null
-                || !mc.player.isAlive() || mc.player.isSpectator()) return;
-        if (mc.screen instanceof CreativeModeInventoryScreen) return;
-        var menu = mc.player.containerMenu;
-        if (!menu.getCarried().isEmpty()) return;
-        ItemStack off = mc.player.getOffhandItem();
-        int count = off.is(Items.TOTEM_OF_UNDYING) ? off.getCount() : 0;
-        Slot best = null;
-        for (Slot s : menu.slots) {
-            // Hanya inventory utama dan hotbar, juga saat menu lain terbuka
-            if (s.container != mc.player.getInventory() || s.getContainerSlot() >= 36) continue;
-            ItemStack st = s.getItem();
-            if (st.is(Items.TOTEM_OF_UNDYING) && st.getCount() > count) { best = s; count = st.getCount(); }
-        }
-        if (best != null) mc.gameMode.handleInventoryMouseClick(menu.containerId, best.index, 40, ClickType.SWAP, mc.player);
+    // Hanya di client: server tetap menganggap efeknya ada
+    private void clearDarkness(Minecraft mc) {
+        if (!flumiOn || mc.player == null) return;
+        mc.player.removeEffectNoUpdate(MobEffects.BLINDNESS);
+        mc.player.removeEffectNoUpdate(MobEffects.DARKNESS);
     }
 
     private void onScreen(ScreenEvent.Opening e) {
@@ -129,10 +115,14 @@ public class WahyuClient {
         // Hanya layar berisi item, selain inventory milik sendiri
         if (mc.player == null || !(s instanceof AbstractContainerScreen<?>)
                 || s instanceof InventoryScreen || s instanceof CreativeModeInventoryScreen) return;
-        lastId = s.getClass().getSimpleName() + "|" + s.getTitle().getString();
-        if (flumiOn && lastId.equals(flumiId)) {
-            e.setCanceled(true);          // layar hitam tidak pernah digambar
-            mc.player.closeContainer();   // sama seperti Escape
+        String title = s.getTitle().getString();
+        lastId = s.getClass().getSimpleName() + "|" + title;
+        // Menu biasa punya judul berhuruf/angka; layar gelap diduga judulnya kosong atau simbol
+        boolean blank = title.replaceAll("\u00a7.", "").replaceAll("[^\\p{IsAlphabetic}\\p{IsDigit}]", "").isEmpty();
+        if (flumiOn && (blank || lastId.equals(flumiId))) {
+            e.setCanceled(true); // layar tidak digambar, tombol gerak tidak dilepas
+            mc.player.connection.send(new ServerboundContainerClosePacket(mc.player.containerMenu.containerId));
+            mc.player.containerMenu = mc.player.inventoryMenu;
         } else {
             say(mc, "Layar terbuka: " + lastId);
         }

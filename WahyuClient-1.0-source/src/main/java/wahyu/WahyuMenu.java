@@ -5,9 +5,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 class WahyuMenu extends Screen {
-    private static final int W = 240, ROW = 34, H = 48 + ROW * 5 + 16;
+    private static final int W = 240, ROW = 34, H = 48 + ROW * 4 + 16;
     private static final String[][] ITEMS = {
-            {"Auto Totem", "Isi offhand dengan stack terbesar"},
             {"Anti Flumi", "Tutup layar gelap otomatis"},
             {"FPS Boost", "Kurangi partikel dan entity jauh"},
             {"HUD", "Tampilkan FPS dan jumlah totem"},
@@ -33,7 +32,7 @@ class WahyuMenu extends Screen {
             g.fill(x + 8, ry, x + W - 8, ry + ROW - 4, hover ? 0x44A78BFA : 0x22FFFFFF);
             g.drawString(font, ITEMS[i][0], x + 16, ry + 5, 0xFFFFFF);
             g.drawString(font, ITEMS[i][1], x + 16, ry + 17, 0x9CA3AF);
-            if (i < 4) {
+            if (i < 3) {
                 boolean on = client.enabled(i);
                 int sx = x + W - 44, sy = ry + 9;
                 g.fill(sx, sy, sx + 28, sy + 12, on ? 0xFF22C55E : 0xFF4B5563);
@@ -50,7 +49,7 @@ class WahyuMenu extends Screen {
         for (int i = 0; i < ITEMS.length; i++) {
             int ry = y + 44 + i * ROW;
             if (button == 0 && mx >= x + 8 && mx < x + W - 8 && my >= ry && my < ry + ROW - 4) {
-                if (i < 4) client.toggle(i); else client.mark();
+                if (i < 3) client.toggle(i); else client.mark();
                 return true;
             }
         }
